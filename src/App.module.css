@@ -2620,3 +2620,75 @@
   .starButton { width: 44px; height: 44px; }
   .starButton svg { width: 18px; height: 18px; }
 }
+
+/* ── 项目分工：卡片、配置弹窗、角色词 ── */
+.rolesCard { padding: 22px 26px 24px; }
+.rolesActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rolesLine { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.roleChip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid #d9dfcc;
+  border-radius: 4px;
+  background: #f1f4e9;
+  color: #4c6043;
+  font-size: calc(var(--app-font) * .76);
+  line-height: 1.5;
+}
+.roleChip b { font-size: calc(var(--app-font) * .66); font-weight: 600; color: #7b8a6d; }
+.roleWordHint { margin: 10px 0 0; font-size: calc(var(--app-font) * .7); line-height: 1.7; color: #7a876d; }
+.roleFormGrid { display: grid; gap: 12px; margin-top: 16px; }
+.roleField {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px 12px;
+  min-width: 0;
+  border: 1px solid #dce3d2;
+  border-radius: 6px;
+  padding: 10px 13px 13px;
+  background: #f7f9f0;
+}
+.roleField legend { padding: 0 4px; font-size: calc(var(--app-font) * .72); font-weight: 600; color: #4d6444; }
+.roleHint { grid-column: 1 / -1; margin: 0; font-size: calc(var(--app-font) * .66); line-height: 1.6; color: #7a876d; }
+.roleField label { margin-top: 0; }
+.roleField label:first-of-type { grid-column: 1 / -1; }
+.roleField input { margin-top: 5px; }
+.roleField .roleNoteInput,
+.projectForm .roleNoteInput {
+  display: block;
+  width: 100%;
+  min-height: 90px;
+  margin-top: 5px;
+  padding: 10px 12px;
+  border: 1px solid #d6ddca;
+  border-radius: 5px;
+  background: #fefefb;
+  color: #3d5036;
+  font-size: var(--fs-input);
+  line-height: 1.8;
+  resize: vertical;
+}
+.rolePreviewWrap { margin-top: 16px; }
+.rolePreviewWrap summary { cursor: pointer; font-size: calc(var(--app-font) * .72); color: #5f7054; }
+.rolePreview {
+  max-height: 280px;
+  margin: 10px 0 0;
+  padding: 12px 14px;
+  overflow: auto;
+  border: 1px solid #dce3d2;
+  border-radius: 5px;
+  background: #f0f2e9;
+  color: #58684d;
+  font-family: var(--mono);
+  font-size: calc(var(--app-font) * .68);
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .rolesCard { padding: 18px 16px 20px; }
+  .rolesActions { width: 100%; justify-content: flex-start; }
+  .roleField { padding: 9px 11px 12px; }
+}

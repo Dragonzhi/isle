@@ -75,6 +75,14 @@ export async function createApplication(options: { home: string; dev?: boolean; 
         if (req.method === 'GET' && skillPlanRoute) { json(await store.planProjectSkill(skillPlanRoute[1])); return; }
         const skillRoute = url.pathname.match(/^\/api\/projects\/([a-f0-9]{24})\/skill$/);
         if (req.method === 'GET' && skillRoute) { json(await store.projectSkill(skillRoute[1])); return; }
+        const rolesRoute = url.pathname.match(/^\/api\/projects\/([a-f0-9]{24})\/roles$/);
+        if (req.method === 'GET' && rolesRoute) { json(await store.projectRoles(rolesRoute[1])); return; }
+        if (rolesRoute) {
+          if (req.method !== 'PATCH') throw new AppError('不支持的请求方式。', 405);
+          if (req.headers.origin !== origin) throw new AppError('写入请求必须来自案屿页面。', 403);
+          const input = await body(req);
+          json(await store.saveProjectRoles(rolesRoute[1], input.roles, input.hash)); return;
+        }
         const revealRoute = url.pathname.match(/^\/api\/projects\/([a-f0-9]{24})\/reveal$/);
         if (revealRoute) {
           if (req.method !== 'POST') throw new AppError('不支持的请求方式。', 405);

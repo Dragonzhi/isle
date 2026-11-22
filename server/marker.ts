@@ -1,10 +1,8 @@
-// 受管区块：案屿只在 <!-- isle:begin --> 与 <!-- isle:end --> 之间拥有字节。
+// 受管区块：案屿只在 begin 与 end 之间拥有字节。
 // 块外一律按 Buffer 原样保留，不做全量 toString 再重编码，否则 BOM、混合换行和用户内容都会被改写。
+// 同一个文件可以有多套互不重叠的区块（例如 isle 与 isle:roles），各扫各的标记。
 export const MARKER_BEGIN = '<!-- isle:begin -->';
 export const MARKER_END = '<!-- isle:end -->';
-
-const BEGIN = Buffer.from(MARKER_BEGIN);
-const END = Buffer.from(MARKER_END);
 
 // 注入内容固定，不要加长：只写指针，不复制规范正文（单一真源仍是 .agents/skills/isle/SKILL.md）。
 const BODY = [
@@ -16,9 +14,17 @@ const BODY = [
 ];
 
 export type Eol = '\n' | '\r\n';
+export type MarkerSpec = { begin: string; end: string; body: string[]; label?: string };
+
+// 默认区块：案屿的通用 Skill 指针。保留原有导出，旧调用与测试无需改签名。
+export const SKILL_MARKER: MarkerSpec = { begin: MARKER_BEGIN, end: MARKER_END, body: BODY };
+
+export function namedBlock(spec: MarkerSpec, eol: Eol = '\n') {
+  return spec.body.join(eol) + eol;
+}
 
 export function markerBlock(eol: Eol = '\n') {
-  return BODY.join(eol) + eol;
+  return namedBlock(SKILL_MARKER, eol);
 }
 
 function find(data: Buffer, needle: Buffer) {
@@ -36,21 +42,27 @@ export type MarkerScan = { complete: number; broken: boolean; regions: Region[] 
 
 // 逐个配对 begin 与 end。begin 少了 end、end 在 begin 之前、或块之间互相交叉，一律算「不完整」，
 // 交给用户手动处理，绝不猜边界。
-export function scanMarker(data: Buffer): MarkerScan {
-  const starts = find(data, BEGIN);
-  const ends = find(data, END);
+export function scanNamedMarker(data: Buffer, spec: MarkerSpec): MarkerScan {
+  const begin = Buffer.from(spec.begin);
+  const end = Buffer.from(spec.end);
+  const starts = find(data, begin);
+  const ends = find(data, end);
   if (!starts.length && !ends.length) return { complete: 0, broken: false, regions: [] };
   const regions: Region[] = [];
   let cursor = 0;
   for (const start of starts) {
-    const end = ends.find(value => value > start && value >= cursor);
-    if (end === undefined) return { complete: 0, broken: true, regions: [] };
-    regions.push({ start, end });
-    cursor = end + END.length;
+    const matched = ends.find(value => value > start && value >= cursor);
+    if (matched === undefined) return { complete: 0, broken: true, regions: [] };
+    regions.push({ start, end: matched });
+    cursor = matched + end.length;
   }
   // 有 end 落在所有 begin 之前，同样是残缺标记。
   if (ends.some(value => !regions.some(region => region.end === value))) return { complete: 0, broken: true, regions: [] };
   return { complete: regions.length, broken: false, regions };
+}
+
+export function scanMarker(data: Buffer): MarkerScan {
+  return scanNamedMarker(data, SKILL_MARKER);
 }
 
 export function hasBom(data: Buffer) {
@@ -83,20 +95,20 @@ function endsWithEol(data: Buffer) {
   return data.length > 0 && data[data.length - 1] === 0x0a;
 }
 
-function blockBytes(eol: Eol, trailing: boolean) {
-  const block = markerBlock(eol);
+function blockBytes(spec: MarkerSpec, eol: Eol, trailing: boolean) {
+  const block = namedBlock(spec, eol);
   return Buffer.from(trailing ? block : block.slice(0, -eol.length));
 }
 
-function replaceRegion(data: Buffer, region: Region, eol: Eol) {
-  const afterEnd = region.end + END.length;
+function replaceRegion(data: Buffer, region: Region, eol: Eol, spec: MarkerSpec) {
+  const afterEnd = region.end + Buffer.byteLength(spec.end);
   const trailing = eolAt(data, afterEnd);
-  return Buffer.concat([data.subarray(0, region.start), blockBytes(eol, trailing > 0), data.subarray(afterEnd + trailing)]);
+  return Buffer.concat([data.subarray(0, region.start), blockBytes(spec, eol, trailing > 0), data.subarray(afterEnd + trailing)]);
 }
 
 // 删掉一整块，连同案屿追加时补的那个空行。只删块是安全的；难点是块前后各留了多少空白。
-function removeRegion(data: Buffer, region: Region) {
-  const afterEnd = region.end + END.length;
+function removeRegion(data: Buffer, region: Region, spec: MarkerSpec) {
+  const afterEnd = region.end + Buffer.byteLength(spec.end);
   let end = afterEnd;
   const trailing = eolAt(data, afterEnd);
   if (trailing) end += trailing;
@@ -117,8 +129,8 @@ function removeRegion(data: Buffer, region: Region) {
 
 // 写入：不存在块就追加（先补行尾、再补空行、再写块），恰有一块就只替换块内，
 // 多块收敛成一份。标记不完整时不写，返回错误交给界面显示。
-export function installMarker(data: Buffer): { data: Buffer; warning?: string } | { error: string } {
-  const scan = scanMarker(data);
+export function installNamedMarker(data: Buffer, spec: MarkerSpec): { data: Buffer; warning?: string } | { error: string } {
+  const scan = scanNamedMarker(data, spec);
   if (scan.broken) return { error: '标记不完整，请手动检查后再试' };
   const style = detectEol(data, scan.regions[0]?.start ?? data.length);
   if (!scan.regions.length) {
@@ -127,22 +139,31 @@ export function installMarker(data: Buffer): { data: Buffer; warning?: string } 
       if (!endsWithEol(data)) parts.push(Buffer.from(style.eol));
       parts.push(Buffer.from(style.eol));
     }
-    parts.push(blockBytes(style.eol, true));
+    parts.push(blockBytes(spec, style.eol, true));
     return { data: Buffer.concat(parts), warning: style.warning };
   }
   let out = data;
   // 从最后一块往前删，前面几块的偏移才不会失效。
-  for (let index = scan.regions.length - 1; index >= 1; index--) out = removeRegion(out, scan.regions[index]);
-  out = replaceRegion(out, scan.regions[0], style.eol);
-  return { data: out, warning: scan.regions.length > 1 ? `发现 ${scan.regions.length} 个受管区块，已收敛为一份` : style.warning };
+  for (let index = scan.regions.length - 1; index >= 1; index--) out = removeRegion(out, scan.regions[index], spec);
+  out = replaceRegion(out, scan.regions[0], style.eol, spec);
+  const name = spec.label ? `${spec.label}受管区块` : '受管区块';
+  return { data: out, warning: scan.regions.length > 1 ? `发现 ${scan.regions.length} 个${name}，已收敛为一份` : style.warning };
+}
+
+export function installMarker(data: Buffer): { data: Buffer; warning?: string } | { error: string } {
+  return installNamedMarker(data, SKILL_MARKER);
+}
+
+export function removeNamedMarker(data: Buffer, spec: MarkerSpec): { data: Buffer } | { error: string } {
+  const scan = scanNamedMarker(data, spec);
+  if (scan.broken) return { error: '标记不完整，请手动检查后再试' };
+  let out = data;
+  for (let index = scan.regions.length - 1; index >= 0; index--) out = removeRegion(out, scan.regions[index], spec);
+  return { data: out };
 }
 
 export function removeMarker(data: Buffer): { data: Buffer } | { error: string } {
-  const scan = scanMarker(data);
-  if (scan.broken) return { error: '标记不完整，请手动检查后再试' };
-  let out = data;
-  for (let index = scan.regions.length - 1; index >= 0; index--) out = removeRegion(out, scan.regions[index]);
-  return { data: out };
+  return removeNamedMarker(data, SKILL_MARKER);
 }
 
 export function isBlank(data: Buffer) {
