@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { main } from '../server/main.ts';
@@ -58,7 +58,18 @@ async function run(): Promise<void> {
   if (process.argv.includes('--open')) openBrowser(url);
 }
 
-const entry = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+// 桌面快捷方式可能从目录联接（junction）进入：argv[1] 是 C:\…，而模块经 E: 解析。
+// 只比 path.resolve 会让入口判断失败并静默 exit 0，表现为双击没反应。
+export function isEntryScript(argv1: string | undefined, moduleUrl: string) {
+  if (!argv1) return false;
+  try {
+    return realpathSync(path.resolve(argv1)) === realpathSync(fileURLToPath(moduleUrl));
+  } catch {
+    return false;
+  }
+}
+
+const entry = isEntryScript(process.argv[1], import.meta.url);
 if (entry) {
   run().catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : error);
