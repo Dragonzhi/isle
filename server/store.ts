@@ -6,9 +6,8 @@ import { promisify } from 'node:util';
 import type { BranchList, GitHistory, Project, ProjectSkill, SkillAction, SkillFile, SkillPlan, SkillPlanEntry, SkillRemoval, SkillRemovalResult, SkillTargetResult, Snapshot, Workspace, Workspaces } from '../shared/types.ts';
 import type { Adapter, SkillOptions, SkillTargets } from './adapters.ts';
 import { ADAPTERS, adapterEnabled, loadedAdapters, markerTargets, migrateHistory, skillReport } from './adapters.ts';
-import { installMarker, installNamedMarker, isBlank, removeMarker, scanMarker } from './marker.ts';
+import { installMarker, isBlank, removeMarker, scanMarker } from './marker.ts';
 import { hash, parseTasks, template, updateRecord, updateTask } from './tasks.ts';
-import { normalizeRoles, parseRoles, rolesBody, ROLES_BEGIN, ROLES_END, type ProjectRolesResponse } from '../shared/roles.ts';
 
 const runGit = promisify(execFile);
 
@@ -367,7 +366,7 @@ export class Store {
 
   async atomic(file: string, data: Buffer, beforeRename?: () => Promise<void>) {
     await noLinks(file);
-    const temp = path.join(path.dirname(file), `${path.basename(file)}.isle-${randomUUID()}.tmp`);
+    const temp = path.join(path.dirname(file), `TASKS.md.isle-${randomUUID()}.tmp`);
     let created = false;
     try {
       const handle = await fs.open(temp, 'wx', 0o600);
@@ -383,7 +382,7 @@ export class Store {
   async ensureFile(file: string, data: Buffer, label = '模板') {
     await noLinks(file);
     try { await fs.lstat(file); return; } catch (error) { if (code(error) !== 'ENOENT') throw error; }
-    const temp = path.join(path.dirname(file), `${path.basename(file)}.isle-${randomUUID()}.tmp`);
+    const temp = path.join(path.dirname(file), `TASKS.md.isle-${randomUUID()}.tmp`);
     let created = false;
     try {
       const handle = await fs.open(temp, 'wx', 0o600);
@@ -577,56 +576,6 @@ export class Store {
     if (!entry) throw new AppError('项目不在清单中，请刷新。', 404);
     await validateDirectory(entry.path);
     return this.planSkill(entry.path, undefined, { targets: await this.targetsFor(id) });
-  }
-
-  // 项目分工只读 AGENTS.md 的受管区块；文件不存在就是未配置，不替用户凭空建规则文件。
-  async projectRoles(id: string): Promise<ProjectRolesResponse> {
-    const entry = (await this.registry()).entries.find(item => item.id === id);
-    if (!entry) throw new AppError('项目不在清单中，请刷新。', 404);
-    await validateDirectory(entry.path);
-    const file = path.join(entry.path, 'AGENTS.md');
-    let data: Buffer | null = null;
-    try { data = (await readRegular(file)).data; }
-    catch (error) { if (code(error) !== 'ENOENT') throw error; }
-    let text = '';
-    if (data) {
-      try { text = new TextDecoder('utf-8', { fatal: true }).decode(data); }
-      catch { throw new AppError('AGENTS.md 不是有效的 UTF-8 文件，请在编辑器中另存为 UTF-8。', 422); }
-    }
-    return { ...parseRoles(text), hash: data ? hash(data) : '' };
-  }
-
-  // 保存分工：写入 AGENTS.md 的 isle:roles 受管区块，块外字节不动；第一次保存才创建文件。
-  async saveProjectRoles(id: string, input: unknown, expectedHash: unknown): Promise<ProjectRolesResponse> {
-    return this.write(async () => {
-      const entry = (await this.registry()).entries.find(item => item.id === id);
-      if (!entry) throw new AppError('项目不在清单中，请刷新。', 404);
-      await validateDirectory(entry.path);
-      if (typeof expectedHash !== 'string') throw new AppError('请先读取当前分工再保存。', 400);
-      let roles;
-      try { roles = normalizeRoles(input); }
-      catch (error) { throw new AppError((error as Error).message, 422); }
-      const file = path.join(entry.path, 'AGENTS.md');
-      let existing: Buffer | null = null;
-      try { existing = (await readRegular(file)).data; }
-      catch (error) { if (code(error) !== 'ENOENT') throw error; }
-      const currentHash = existing ? hash(existing) : '';
-      if (expectedHash !== currentHash) {
-        throw new AppError(existing
-          ? 'AGENTS.md 已被其他程序修改。你的输入仍保留，请先刷新核对后再保存。'
-          : 'AGENTS.md 已被创建或移动，请刷新后再保存。', 409);
-      }
-      const spec = { begin: ROLES_BEGIN, end: ROLES_END, body: rolesBody(roles), label: '项目分工' };
-      const result = installNamedMarker(existing ?? Buffer.alloc(0), spec);
-      if ('error' in result) throw new AppError(result.error, 422);
-      if (existing && result.data.equals(existing)) return this.projectRoles(id);
-      if (existing) await this.publishGuarded(file, result.data, digest(existing));
-      else await this.atomic(file, result.data, async () => {
-        try { await readRegular(file); throw new AppError('AGENTS.md 已出现，请刷新后再保存。', 409); }
-        catch (error) { if (code(error) !== 'ENOENT') throw error; }
-      });
-      return this.projectRoles(id);
-    });
   }
 
   // 干跑：只读文件、算出会发生的动作，任何一条都不写盘。

@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { BranchList, GitHistory, Project, ProjectSkill, SkillFile, SkillPlan, SkillRemovalResult, SkillTargetResult, Snapshot, Task, TaskState, Workspace, Workspaces } from '../shared/types.ts';
 import { closeout, focusTask, handoff, skillTransfer, worktrees } from '../shared/types.ts';
-import { decisionWord, emptyRole, executionWord, ROLE_HINTS, ROLE_KEYS, ROLE_LABELS, roleSetOf, rolesBlock, type ProjectRoles, type ProjectRolesResponse, type RoleKey } from '../shared/roles.ts';
 import { SummaryMarkdown } from './SummaryMarkdown.ts';
 import { orderHistory } from './history.ts';
 import { formatNext } from './next.ts';
@@ -197,15 +196,6 @@ function App() {
   const [gitCopy, setGitCopy] = useState<string | null>(null);
   const [skill, setSkill] = useState<{ id: string; status: ProjectSkill | null; loading: boolean; error: string }>({ id: '', status: null, loading: false, error: '' });
   const [skillPlan, setSkillPlan] = useState<{ id: string; plan: SkillPlan | null; loading: boolean; error: string }>({ id: '', plan: null, loading: false, error: '' });
-  const [roles, setRoles] = useState<{ id: string; data: ProjectRolesResponse | null; loading: boolean; error: string }>({ id: '', data: null, loading: false, error: '' });
-  const [rolesOpen, setRolesOpen] = useState(false);
-  const [rolesDraft, setRolesDraft] = useState<ProjectRoles | null>(null);
-  const [rolesError, setRolesError] = useState('');
-  const [wordMode, setWordMode] = useState<'decision' | 'execution' | null>(null);
-  const [wordProblem, setWordProblem] = useState('');
-  const [wordConstraints, setWordConstraints] = useState('');
-  const [wordPlan, setWordPlan] = useState('');
-  const [wordCopy, setWordCopy] = useState<string | null>(null);
   const [skillRemove, setSkillRemove] = useState<Project | null>(null);
   const [skillAddKey, setSkillAddKey] = useState('');
   const [skillDelete, setSkillDelete] = useState<{ project: Project; file: SkillFile } | null>(null);
@@ -221,7 +211,6 @@ function App() {
   const summaryInput = useRef<HTMLTextAreaElement>(null);
   const gitToken = useRef(0);
   const skillToken = useRef(0);
-  const rolesToken = useRef(0);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const moreItemRef = useRef<HTMLButtonElement>(null);
@@ -303,8 +292,6 @@ function App() {
   const skillPlanShown = current && skillPlan.id === current.id ? skillPlan : null;
   const skillRemovalShown = current && removal.id === current.id ? removal.result : null;
   const skillChecking = Boolean(skillPlanShown?.loading || skillPlanShown?.plan || skillPlanShown?.error);
-  const rolesShown = current && roles.id === current.id ? roles.data : null;
-  const wordReady = wordMode === 'decision' ? Boolean(wordProblem.trim()) : Boolean(wordPlan.trim());
   const skillPlanByPath = new Map((skillPlanShown?.plan?.entries ?? []).map(entry => [entry.path, entry]));
   const skillRowClass = `${styles.skillRow}${skillChecking ? ' ' + styles.skillRowPlan : ''}`;
   // 表里只列已添加的落点；选择器里列还没添加的那些。
@@ -456,85 +443,6 @@ function App() {
       if (token === skillToken.current) setSkill({ id: project.id, status: null, loading: false, error: (error as Error).message });
     }
   }
-  async function loadRoles(project: Project) {
-    const token = ++rolesToken.current;
-    setRoles({ id: project.id, data: null, loading: true, error: '' });
-    try {
-      const data = await request('GET', `/${project.id}/roles`) as ProjectRolesResponse;
-      if (token === rolesToken.current) setRoles({ id: project.id, data, loading: false, error: '' });
-      return data;
-    } catch (error) {
-      if (token === rolesToken.current) setRoles({ id: project.id, data: null, loading: false, error: (error as Error).message });
-      return undefined;
-    }
-  }
-  function openRoles(project: Project) {
-    if (busy) return;
-    const data = roles.id === project.id ? roles.data : null;
-    const draft: ProjectRoles = {
-      configured: true,
-      decider: data?.decider.agent ? { ...data.decider } : emptyRole(),
-      executor: data?.executor.agent ? { ...data.executor } : emptyRole(),
-      reviewer: data?.reviewer.agent ? { ...data.reviewer } : { agent: '用户', model: '', note: '' },
-      warnings: [],
-    };
-    setRolesDraft(draft);
-    setRolesError('');
-    setRolesOpen(true);
-  }
-  function updateRole(key: RoleKey, field: 'agent' | 'model' | 'note', value: string) {
-    setRolesDraft(previous => {
-      if (!previous) return previous;
-      const next = { ...previous };
-      next[key] = { ...next[key], [field]: value };
-      return next;
-    });
-  }
-  async function saveRoles(event: React.FormEvent) {
-    event.preventDefault();
-    if (!current || !rolesDraft || busy) return;
-    setBusy(true); setRolesError('');
-    try {
-      const data = await request('PATCH', `/${current.id}/roles`, {
-        roles: roleSetOf(rolesDraft),
-        hash: roles.id === current.id ? roles.data?.hash ?? '' : '',
-      }) as ProjectRolesResponse;
-      setRoles({ id: current.id, data, loading: false, error: '' });
-      setRolesOpen(false);
-      const names = ROLE_KEYS.filter(key => data[key].agent).map(key => `${ROLE_LABELS[key]} ${data[key].agent}`).join(' · ');
-      setNotice({ message: `项目分工已写入 AGENTS.md：${names}。` });
-    } catch (error) {
-      setRolesError((error as Error).message);
-    } finally { setBusy(false); }
-  }
-  async function reloadRoles() {
-    if (!current) return;
-    const data = await loadRoles(current);
-    if (data) setRolesError('已读取最新文件；核对后再次保存。');
-  }
-  function openWord(mode: 'decision' | 'execution') {
-    if (!current || !roles.data?.configured) return;
-    setWordMode(mode);
-    setWordProblem('');
-    setWordConstraints('');
-    setWordPlan('');
-  }
-  function wordText() {
-    if (!current || !roles.data || !wordMode) return '';
-    return wordMode === 'decision'
-      ? decisionWord(current, roles.data, { problem: wordProblem.trim() || '（未填写）', constraints: wordConstraints })
-      : executionWord(current, roles.data, { plan: wordPlan.trim() || 'PLANS/<待填>.md' });
-  }
-  async function copyWord() {
-    if (!current || !wordMode || busy) return;
-    const text = wordText();
-    try {
-      await navigator.clipboard.writeText(text);
-      const message = wordMode === 'decision' ? '决策词已复制，发给决策者产出实施文档。' : '执行词已复制，发给执行者按计划实施。';
-      setWordMode(null);
-      setNotice({ message });
-    } catch { setWordCopy(text); }
-  }
   async function installProjectSkill(project: Project) {
     if (busy) return;
     setBusy(true);
@@ -636,10 +544,6 @@ function App() {
   useEffect(() => {
     if (current && current.state === 'ok') void loadSkill(current);
     else { skillToken.current++; setSkill(previous => previous.id ? { id: '', status: null, loading: false, error: '' } : previous); }
-  }, [current?.id, current?.state]);
-  useEffect(() => {
-    if (current && current.state === 'ok') void loadRoles(current);
-    else { rolesToken.current++; setRoles(previous => previous.id ? { id: '', data: null, loading: false, error: '' } : previous); }
   }, [current?.id, current?.state]);
 
   useEffect(() => {
@@ -1029,31 +933,6 @@ function App() {
               </div> : null;
             })()}
           </section>
-          {current.state === 'ok' && <section className={`${styles.summaryCard} ${styles.rolesCard}`} aria-label="项目分工">
-            <div className={styles.summaryHeading}>
-              <h2>项目分工</h2>
-              <div className={styles.rolesActions}>
-                {rolesShown?.decider.agent && <button className={styles.quietButton} disabled={busy || Boolean(editing)} onClick={() => openWord('decision')}><Icon name="copy" size={14} />决策词</button>}
-                {rolesShown?.executor.agent && <button className={styles.quietButton} disabled={busy || Boolean(editing)} onClick={() => openWord('execution')}><Icon name="copy" size={14} />执行词</button>}
-                <button className={styles.quietButton} disabled={busy || Boolean(editing) || roles.loading} onClick={() => openRoles(current)}><Icon name="edit" size={14} />{rolesShown?.configured ? '配置' : '配置分工'}</button>
-              </div>
-            </div>
-            {roles.id !== current.id || roles.loading
-              ? <p className={styles.skillDescription}>正在读取 AGENTS.md…</p>
-              : roles.error
-                ? <p className={styles.skillDescription}>{roles.error}</p>
-                : <>
-                  {rolesShown?.configured
-                    ? <>
-                      <div className={styles.rolesLine}>{ROLE_KEYS.map(key => rolesShown[key].agent ? <span className={styles.roleChip} key={key}><b>{ROLE_LABELS[key]}</b>{rolesShown[key].agent}{rolesShown[key].model ? ` · ${rolesShown[key].model}` : ''}</span> : null)}</div>
-                      <p className={styles.roleWordHint}>决策词发给决策者产出实施文档，执行词发给执行者按已放行的文档实施。</p>
-                    </>
-                    : <p className={styles.skillDescription}>{rolesShown && rolesShown.warnings.length
-                      ? '读取到项目分工区块，但格式不完整；展开提示按原文件修正后再配置。'
-                      : '还没有配置。配置后写入项目根 AGENTS.md 的受管区块，Codex 开工时会读到；DSH 由决策词／执行词点名。'}</p>}
-                  {rolesShown && rolesShown.warnings.length > 0 && <details className={styles.warnings}><summary>{rolesShown.warnings.length} 条提示</summary><ul>{rolesShown.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></details>}
-                </>}
-          </section>}
           {current.error && <div className={styles.errorCard}><strong>{current.state === 'offline' ? '离线' : '读取失败'}</strong><p>{current.error}</p><button className={styles.secondary} onClick={() => openForm(current)}>重新指向</button>{current.preview && <pre>{current.preview}</pre>}</div>}
           {current.warnings.length > 0 && <details className={styles.warnings}><summary>{current.warnings.length} 条提示</summary><ul>{current.warnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul></details>}
           {current.state === 'ok' && <section className={styles.tasksPanel} aria-label="任务清单">
@@ -1432,32 +1311,6 @@ function App() {
       </div></Modal>;
     })()}
     {gitCopy !== null && <Modal title="复制提交/推送命令" close={() => setGitCopy(null)}><div className={styles.projectForm}><p>浏览器未允许自动复制，请选中下方命令后复制，粘贴到终端自行运行。</p><textarea autoFocus className={styles.handoff} aria-label="提交/推送命令" readOnly value={gitCopy} onFocus={event => event.target.select()} /><div className={styles.dialogActions}><button className={styles.secondary} onClick={() => setGitCopy(null)}>关闭</button></div></div></Modal>}
-    {rolesOpen && current && rolesDraft && <Modal title="项目分工" close={() => { if (!busy) setRolesOpen(false); }}><form className={styles.projectForm} onSubmit={saveRoles}>
-      <p>指定谁决策、谁执行、谁审阅。保存会写入项目根 AGENTS.md 的受管区块；块外内容逐字节保留。</p>
-      <div className={styles.roleFormGrid}>
-        {ROLE_KEYS.map(key => <fieldset className={styles.roleField} key={key}>
-          <legend>{ROLE_LABELS[key]}</legend>
-          <p className={styles.roleHint}>{ROLE_HINTS[key]}</p>
-          <label>Agent<input list="role-agents" value={rolesDraft[key].agent} maxLength={60} disabled={busy} placeholder={key === 'decider' ? '例如：Codex' : key === 'executor' ? '例如：DSH' : '例如：用户'} onChange={event => updateRole(key, 'agent', event.target.value)} /></label>
-          <label>模型 <span>可选</span><input value={rolesDraft[key].model} maxLength={80} disabled={busy} placeholder={key === 'decider' ? '例如：gpt-6.2-sol' : '可选'} onChange={event => updateRole(key, 'model', event.target.value)} /></label>
-          <label>补充 <span>可选</span><input value={rolesDraft[key].note} maxLength={200} disabled={busy} placeholder="例如：只在架构选择时介入" onChange={event => updateRole(key, 'note', event.target.value)} /></label>
-        </fieldset>)}
-      </div>
-      <datalist id="role-agents">{(data?.agents ?? []).map(name => <option key={name} value={name} />)}<option value="用户" /></datalist>
-      <details className={styles.rolePreviewWrap}><summary>预览写入 AGENTS.md 的区块</summary><pre className={styles.rolePreview}>{rolesBlock(rolesDraft)}</pre></details>
-      {rolesError && <p className={styles.formError} role="alert">{rolesError} {rolesError.includes('刷新') && <button type="button" className={styles.textButton} disabled={busy} onClick={() => void reloadRoles()}>读取最新</button>}</p>}
-      <div className={styles.dialogActions}><button type="button" className={styles.secondary} disabled={busy} onClick={() => setRolesOpen(false)}>取消</button><button className={styles.primary} disabled={busy || !rolesDraft.decider.agent.trim() || !rolesDraft.executor.agent.trim()}>{busy ? '保存中…' : '保存并写入 AGENTS.md'}</button></div>
-    </form></Modal>}
-    {wordMode && current && rolesShown && <Modal title={wordMode === 'decision' ? '复制决策词' : '复制执行词'} close={() => setWordMode(null)}><div className={styles.projectForm}>
-      <p>{wordMode === 'decision' ? `发给决策者 ${rolesShown.decider.agent}，让它产出实施文档；不改代码。` : `发给执行者 ${rolesShown.executor.agent}，让它按已放行的计划实施；不重新设计。`}</p>
-      {wordMode === 'decision' ? <>
-        <label>本次问题<textarea autoFocus className={styles.roleNoteInput} value={wordProblem} maxLength={2000} disabled={busy} onChange={event => setWordProblem(event.target.value)} placeholder="一句话说清要决策什么" /></label>
-        <label>约束 <span>可选</span><input value={wordConstraints} maxLength={1000} disabled={busy} onChange={event => setWordConstraints(event.target.value)} placeholder="预算、时间、不可动的东西" /></label>
-      </> : <label>计划文件<input autoFocus value={wordPlan} maxLength={200} disabled={busy} onChange={event => setWordPlan(event.target.value)} placeholder="PLANS/2026-11-22-xxx.md" /></label>}
-      <label>预览<textarea readOnly className={styles.handoff} value={wordText()} onFocus={event => event.target.select()} /></label>
-      <div className={styles.dialogActions}><button className={styles.secondary} disabled={busy} onClick={() => setWordMode(null)}>关闭</button><button className={styles.primary} disabled={busy || !wordReady} onClick={() => void copyWord()}><Icon name="copy" size={16} />复制</button></div>
-    </div></Modal>}
-    {wordCopy !== null && <Modal title="复制角色词" close={() => setWordCopy(null)}><div className={styles.projectForm}><p>浏览器未允许自动复制，请选中下方文本后复制。</p><textarea autoFocus className={styles.handoff} aria-label="角色词原文" readOnly value={wordCopy} onFocus={event => event.target.select()} /><div className={styles.dialogActions}><button className={styles.secondary} onClick={() => setWordCopy(null)}>关闭</button></div></div></Modal>}
     {notice && <div className={styles.toastRegion}>
       <div className={`${styles.notice} ${styles.toast} ${notice.error ? styles.noticeError : ''}`} role={notice.error ? 'alert' : 'status'}>
         <span className={styles.noticeMark} aria-hidden="true">{notice.error ? <Icon name="close" size={14} /> : <Icon name="check" size={14} />}</span>
