@@ -100,11 +100,13 @@ export async function validateDirectory(input: unknown) {
   input = input.trim();
   if (!path.isAbsolute(input as string) || /^[/\\]{2}/.test(input as string)) throw new AppError('只支持本机绝对路径，不支持相对路径或网络共享。');
   const resolved = path.resolve(input as string);
-  await noLinks(resolved);
-  const info = await fs.stat(resolved).catch(() => { throw new AppError('目录不存在或无法读取，请检查路径。'); });
+  // 目录本身可以经过目录联接或符号链接到达（用户的 _项目 直接在桌面上联接到别的盘很常见）：
+  // 先解析到真实目录，之后的校验与读写都用真实路径。项目内的文件仍逐个由 readRegular 拒绝链接，
+  // 越界防护范围不变——只是不再因为用户的目录布局而拒绝整个项目。
+  const real = await fs.realpath(resolved).catch(() => { throw new AppError('目录不存在或无法读取，请检查路径。'); });
+  await noLinks(real);
+  const info = await fs.stat(real).catch(() => { throw new AppError('目录不存在或无法读取，请检查路径。'); });
   if (!info.isDirectory()) throw new AppError('这个路径是文件，请填写项目目录。');
-  const real = await fs.realpath(resolved);
-  if (pathKey(path.normalize(real)) !== pathKey(path.normalize(resolved))) throw new AppError('路径重定向到了其他位置，已拒绝访问。', 403);
   return real;
 }
 
@@ -199,7 +201,7 @@ export class Store {
     const git = await gitGroup(directory);
     const head: Project = git ? { ...base, ...git } : base;
     try {
-      const { data, info } = await readRegular(path.join(entry.path, 'TASKS.md'));
+      const { data, info } = await readRegular(path.join(directory, 'TASKS.md'));
       const parsed = parseTasks(data, info.mtime);
       return { ...head, ...parsed, hash: hash(data), state: parsed.readable ? 'ok' : 'error',
         error: parsed.readable ? undefined : '文件可读，但未识别到标题、字段或任务。请在原文件中修正。' };
@@ -504,7 +506,7 @@ export class Store {
     return this.write(async () => {
       const entry = (await this.registry()).entries.find(item => item.id === id);
       if (!entry) throw new AppError('项目不在清单中，请刷新。', 404);
-      await validateDirectory(entry.path);
+      const directory = await validateDirectory(entry.path);
       const settings = await this.settings();
       const published = await skillHistory();
       const templates = new Map((await loadedAdapters()).map(item => [item.adapter.key, item.data]));
@@ -522,14 +524,14 @@ export class Store {
         if (hash((await this.settings()).data) !== hash(settings.data)) throw new AppError('设置已变化，请重新打开后再试。', 409);
       });
       if (enabled) {
-        const skill = await this.ensureSkill(entry.path, published, { targets });
+        const skill = await this.ensureSkill(directory, published, { targets });
         const file = skill.files.find(item => item.key === adapter.key)!;
         const action = file.state === 'ready' ? 'added' : file.state === 'custom' ? 'kept' : 'skipped';
         const reason = file.state === 'ready' ? '已写入项目' : file.message ?? '没能写入，请查看这一行的状态';
         return { skill, key: adapter.key, enabled, action, reason } as SkillTargetResult;
       }
-      const removal = await this.removeAdapter(entry.path, adapter, templates, published);
-      const skill = await this.skillStatus(entry.path, published, { targets });
+      const removal = await this.removeAdapter(directory, adapter, templates, published);
+      const skill = await this.skillStatus(directory, published, { targets });
       return { skill, key: adapter.key, enabled, action: removal.action, reason: removal.reason } as SkillTargetResult;
     });
   }
@@ -537,15 +539,15 @@ export class Store {
   async projectSkill(id: string) {
     const entry = (await this.registry()).entries.find(item => item.id === id);
     if (!entry) throw new AppError('项目不在清单中，请刷新。', 404);
-    await validateDirectory(entry.path);
-    return this.skillStatus(entry.path, undefined, { targets: await this.targetsFor(id) });
+    const directory = await validateDirectory(entry.path);
+    return this.skillStatus(directory, undefined, { targets: await this.targetsFor(id) });
   }
 
   async planProjectSkill(id: string) {
     const entry = (await this.registry()).entries.find(item => item.id === id);
     if (!entry) throw new AppError('项目不在清单中，请刷新。', 404);
-    await validateDirectory(entry.path);
-    return this.planSkill(entry.path, undefined, { targets: await this.targetsFor(id) });
+    const directory = await validateDirectory(entry.path);
+    return this.planSkill(directory, undefined, { targets: await this.targetsFor(id) });
   }
 
   // 干跑：只读文件、算出会发生的动作，任何一条都不写盘。
@@ -599,8 +601,8 @@ export class Store {
     return this.write(async () => {
       const entry = (await this.registry()).entries.find(item => item.id === id);
       if (!entry) throw new AppError('项目不在清单中，请刷新。', 404);
-      await validateDirectory(entry.path);
-      return this.removeSkill(entry.path);
+      const directory = await validateDirectory(entry.path);
+      return this.removeSkill(directory);
     });
   }
 
@@ -668,8 +670,8 @@ export class Store {
     return this.write(async () => {
       const entry = (await this.registry()).entries.find(item => item.id === id);
       if (!entry) throw new AppError('项目不在清单中，请刷新。', 404);
-      await validateDirectory(entry.path);
-      return this.ensureSkill(entry.path, undefined, { targets: await this.targetsFor(id) });
+      const directory = await validateDirectory(entry.path);
+      return this.ensureSkill(directory, undefined, { targets: await this.targetsFor(id) });
     });
   }
 
@@ -721,8 +723,8 @@ export class Store {
     return this.write(async () => {
       const entry = (await this.registry()).entries.find(entry => entry.id === id);
       if (!entry) throw new AppError('项目不在清单中，请刷新。', 404);
-      await validateDirectory(entry.path);
-      const file = path.join(entry.path, 'TASKS.md');
+      const directory = await validateDirectory(entry.path);
+      const file = path.join(directory, 'TASKS.md');
       const { data } = await readRegular(file);
       if (expectedHash !== hash(data)) throw new AppError('TASKS.md 已被其他程序修改。你的输入仍保留，请先刷新核对后再编辑。', 409);
       if (!parseTasks(data).readable) throw new AppError('文件内容无法识别，请先在原文件中修正。', 422);
@@ -742,7 +744,7 @@ export class Store {
         } catch (error) { if (code(error) !== 'ENOENT' || previous) throw error; }
       });
       await this.atomic(file, updated, async () => {
-        await validateDirectory(entry.path);
+        await validateDirectory(directory);
         if (hash((await readRegular(file)).data) !== expectedHash) throw new AppError('保存期间文件被外部修改，已停止写入，请刷新后核对。', 409);
       });
       return this.snapshot();
@@ -753,8 +755,8 @@ export class Store {
     return this.write(async () => {
       const entry = (await this.registry()).entries.find(entry => entry.id === id);
       if (!entry) throw new AppError('项目不在清单中，请刷新。', 404);
-      await validateDirectory(entry.path);
-      const file = path.join(entry.path, 'TASKS.md');
+      const directory = await validateDirectory(entry.path);
+      const file = path.join(directory, 'TASKS.md');
       const { data } = await readRegular(file);
       if (expectedHash !== hash(data)) throw new AppError('TASKS.md 已被其他程序修改，请刷新后重试。', 409);
       if (!parseTasks(data).readable) throw new AppError('文件内容无法识别，请先在原文件中修正。', 422);
@@ -774,7 +776,7 @@ export class Store {
         } catch (error) { if (code(error) !== 'ENOENT' || previous) throw error; }
       });
       await this.atomic(file, updated, async () => {
-        await validateDirectory(entry.path);
+        await validateDirectory(directory);
         if (hash((await readRegular(file)).data) !== expectedHash) throw new AppError('保存期间文件被外部修改，已停止写入，请刷新后核对。', 409);
       });
       return this.snapshot();

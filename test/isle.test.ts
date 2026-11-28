@@ -150,9 +150,22 @@ test('links and hardlinks are rejected rather than followed', async t => {
   await assert.rejects(store.editNext(snapshot.projects[0].id, '不许改', hash(await fs.readFile(outside))));
   await fs.unlink(file);
   if (process.platform === 'win32') {
+    // 目录本身经目录联接到达时允许：案屿先解析到真实目录，再在真实路径上校验与读写，
+    // 因为用户的 _项目 目录常常就是一个联接到别的盘的联接点。
+    const second = path.join(directory, 'second-project');
+    await fs.mkdir(second);
     const junction = path.join(directory, 'linked-project');
-    await fs.symlink(project, junction, 'junction');
-    await assert.rejects(store.register({ path: junction, registryHash: snapshot.registryHash }), /符号链接|联接/);
+    await fs.symlink(second, junction, 'junction');
+    const real = await fs.realpath(second);
+    const linked = await store.register({ path: junction, registryHash: (await store.snapshot()).registryHash, installSkill: false });
+    const entry = linked.projects.find(item => item.path === real);
+    assert.ok(entry, 'junction 路径应登记为解析后的真实目录');
+    assert.equal(entry.state, 'ok');
+    const linkedEdit = await store.editNext(entry.id, '经联接写入', entry.hash);
+    assert.equal(linkedEdit.projects.find(item => item.path === real)?.next, '经联接写入');
+    assert.ok((await fs.readFile(path.join(second, 'TASKS.md'), 'utf8')).includes('经联接写入'));
+    // 同一个真实目录换一条路径再登记会被拒绝，同一项目不会出现两张卡。
+    await assert.rejects(store.register({ path: second, registryHash: (await store.snapshot()).registryHash, installSkill: false }), /已经在看板/);
   }
   try { await fs.symlink(outside, file, 'file'); }
   catch (error) { if (['EPERM', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')) { t.diagnostic('Windows 未授予文件符号链接权限；硬链接防护已验证。'); return; } throw error; }
