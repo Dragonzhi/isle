@@ -3,7 +3,6 @@ import { createRoot } from 'react-dom/client';
 import type { BranchList, GitHistory, Project, ProjectSkill, SkillFile, SkillPlan, SkillRemovalResult, SkillTargetResult, Snapshot, Task, TaskState, Workspace, Workspaces } from '../shared/types.ts';
 import { closeout, focusTask, handoff, skillTransfer, worktrees } from '../shared/types.ts';
 import { SummaryMarkdown } from './SummaryMarkdown.ts';
-import { orderHistory } from './history.ts';
 import { formatNext } from './next.ts';
 import styles from './App.module.css';
 
@@ -86,7 +85,7 @@ type Editing = { id: string; kind: 'next' | 'summary'; value: string; hash: stri
 type TransferFormat = 'skill' | 'full';
 type ProjectFilter = 'all' | 'active' | 'paused' | 'offline' | 'pinned';
 type ProjectView = 'list' | 'cards';
-type DetailSection = 'summary' | 'history' | 'git';
+type DetailSection = 'summary' | 'git';
 type TextSize = 'standard' | 'large' | 'xlarge';
 type BoardGroup = { key: string; members: Project[]; multi: boolean; total: number; latest: string; done: boolean; pinned: boolean };
 const TEXT_SIZE_KEY = 'isle.text-size';
@@ -117,8 +116,8 @@ function readPinned(): string[] {
   } catch { return []; }
 }
 function groupKey(project: Project) { return project.group ?? 'project:' + project.id; }
-function transferText(project: Project, mode: 'start' | 'close', format: TransferFormat, author: string, criteria: string, goal: string) {
-  return format === 'skill' ? skillTransfer(project, mode, author, criteria, goal) : mode === 'close' ? closeout(project, author) : handoff(project, criteria, goal, author);
+function transferText(project: Project, mode: 'start' | 'close', format: TransferFormat, criteria: string, goal: string) {
+  return format === 'skill' ? skillTransfer(project, mode, criteria, goal) : mode === 'close' ? closeout(project) : handoff(project, criteria, goal);
 }
 const skillLabels = { ready: '已就绪', missing: '尚未安装', partial: '部分入口待补齐', outdated: '有官方新版本，可升级', custom: '已有自定义同名 Skill', error: '无法安装或读取', skipped: '按设置跳过', unverified: '尚未启用', disabled: '未启用' };
 const skillFileLabels: Record<string, string> = { ready: '就绪', missing: '缺失', outdated: '官方旧版，可升级', custom: '已有不同内容，未覆盖', error: '无法访问', skipped: '按设置跳过', unverified: '未启用', disabled: '未启用' };
@@ -168,7 +167,7 @@ function App() {
   const [view, setView] = useState<ProjectView>(readProjectView);
   const [pinned, setPinned] = useState<string[]>(readPinned);
   const [moreOpen, setMoreOpen] = useState(false);
-  const [openSections, setOpenSections] = useState<Record<DetailSection, boolean>>({ summary: false, history: false, git: false });
+  const [openSections, setOpenSections] = useState<Record<DetailSection, boolean>>({ summary: false, git: false });
   const [selected, setSelected] = useState('');
   const [editing, setEditing] = useState<Editing | null>(null);
   const [taskEdit, setTaskEdit] = useState<{ id: string; line: number; value: string; hash: string } | null>(null);
@@ -201,9 +200,6 @@ function App() {
   const [skillDelete, setSkillDelete] = useState<{ project: Project; file: SkillFile } | null>(null);
   const [removal, setRemoval] = useState<{ id: string; result: SkillRemovalResult | null }>({ id: '', result: null });
   const [criteria, setCriteria] = useState('');
-  const [authors, setAuthors] = useState({ start: '', close: '' });
-  const [agentDraft, setAgentDraft] = useState<{ value: string; hash: string | null } | null>(null);
-  const [agentError, setAgentError] = useState('');
   const [route, setRoute] = useState(location.hash);
   const [renderMs, setRenderMs] = useState<number | null>(null);
   const arrival = useRef(0);
@@ -278,15 +274,6 @@ function App() {
     groupTotals.set(key, (groupTotals.get(key) ?? 0) + 1);
   }
   const currentGroup = current?.group ? { label: groupLabel(projects, current.group), count: projects.filter(project => project.group === current.group).length, role: current.role } : null;
-  const historyView = current?.history ? orderHistory(current.history) : null;
-  const historyHint = historyView?.parsed
-    ? historyView.outOfOrder ? '按日期倒序 · 文件顺序已校准' : '按日期倒序 · 原文顺序保留'
-    : '按次追加 · Agent 自述';
-  const historyHintTitle = historyView?.parsed
-    ? historyView.outOfOrder
-      ? 'TASKS.md 原文顺序与日期不一致，界面已按日期倒序显示；原文未改。'
-      : '界面按日期倒序显示；TASKS.md 原文保留原顺序。'
-    : '按文件追加顺序显示。';
   const currentNext = formatNext(current?.next ?? '');
   // 项目 Skill 面板的派生值：检查与撤除结果只对当前项目显示，避免串项目。
   const skillPlanShown = current && skillPlan.id === current.id ? skillPlan : null;
@@ -298,7 +285,7 @@ function App() {
   const skillShown = skill.id === current?.id && skill.status ? skill.status.files.filter(file => file.enabled) : [];
   const skillChoices = skill.id === current?.id && skill.status ? skill.status.files.filter(file => !file.enabled) : [];
   useEffect(() => {
-    setOpenSections({ summary: false, history: false, git: false });
+    setOpenSections({ summary: false, git: false });
     setMoreOpen(false);
     setSkillAddKey('');
   }, [current?.id]);
@@ -344,7 +331,7 @@ function App() {
     accept(snapshot);
     const latest = snapshot.projects.find(item => item.id === project.id);
     if (!latest || latest.state !== 'ok') throw new Error(latest?.error || '项目已离线或移出看板，请检查后重试。');
-    if (typeof latest.history !== 'string' || !Array.isArray(snapshot.agents)) throw new Error('本机服务仍是旧版本，请关闭启动窗口并重新启动案屿。');
+    if (typeof latest.summary !== 'string' || typeof latest.next !== 'string') throw new Error('本机服务仍是旧版本，请关闭启动窗口并重新启动案屿。');
     return latest;
   }
   async function openTransfer(project: Project, mode: 'start' | 'close') {
@@ -354,11 +341,11 @@ function App() {
       const latest = await latestProject(project);
       const status = await loadSkill(latest);
       setTransferFormat(status?.state === 'ready' ? 'skill' : 'full');
-      setHandoffProject(latest); setHandoffMode(mode); setGoal(''); setCriteria(''); setTransferNote(''); setAuthors({ start: '', close: '' });
+      setHandoffProject(latest); setHandoffMode(mode); setGoal(''); setCriteria(''); setTransferNote('');
     } catch (error) { setNotice({ message: (error as Error).message, error: true }); }
     finally { setBusy(false); }
   }
-  async function copy(project: Project, mode: 'start' | 'close' = 'start', standard = '', target = '', author = '', format?: TransferFormat) {
+  async function copy(project: Project, mode: 'start' | 'close' = 'start', standard = '', target = '', format?: TransferFormat) {
     if (busy || editing) return;
     setBusy(true);
     try {
@@ -372,13 +359,12 @@ function App() {
         setTransferNote('通用 Skill 尚未就绪或已被修改，请先检查项目 Skill，或切换到完整提示词。'); return;
       }
       try {
-        await navigator.clipboard.writeText(transferText(latest, mode, chosenFormat, author, standard, target));
+        await navigator.clipboard.writeText(transferText(latest, mode, chosenFormat, standard, target));
         const message = mode === 'close' ? `${chosenFormat === 'skill' ? '收工短指令' : '收工词'}已复制，发给当前 Agent 回写后再刷新。` : `${chosenFormat === 'skill' ? '开工短指令' : '开工词'}已复制，发给下一位 Agent。`;
         if (handoffProject) setTransferNote(message); else setNotice({ message });
       } catch {
         setHandoffProject(latest); setHandoffMode(mode); setGoal(target); setCriteria(standard);
         setTransferFormat(chosenFormat);
-        setAuthors(previous => ({ ...previous, [mode]: author }));
         setTransferNote('无法自动复制，请选中下方预览文本手动复制。');
       }
     } catch (error) {
@@ -394,28 +380,6 @@ function App() {
       setTransferNote(latest.hash === handoffProject.hash ? '尚未检测到文件变化。先让当前 Agent 回写，再刷新。' : '文件已变化，已读取最新记录。核对交接摘要后，可切换到开工词。');
       setHandoffProject(latest);
     } catch (error) { setTransferNote((error as Error).message); }
-    finally { setBusy(false); }
-  }
-
-  async function openAgents() {
-    if (busy || editing) return;
-    setBusy(true);
-    try {
-      const snapshot = await api(); accept(snapshot);
-      if (!Array.isArray(snapshot.agents)) throw new Error('请重启案屿本机服务后编辑 Agent 名单。');
-      setAgentDraft({ value: snapshot.agents.join('\n'), hash: snapshot.settingsHash });
-      setAgentError(snapshot.settingsHash === null ? '名单无法读取，请先修正 settings.json 的格式或访问权限，再重新打开。' : '');
-    } catch (error) { setNotice({ message: (error as Error).message, error: true }); }
-    finally { setBusy(false); }
-  }
-  async function saveAgents(event: React.FormEvent) {
-    event.preventDefault();
-    if (!agentDraft || agentDraft.hash === null || busy) return;
-    setBusy(true); setAgentError('');
-    try {
-      accept(await api('PATCH', '', { agents: agentDraft.value.split(/\r?\n/).map(name => name.trim()).filter(Boolean), settingsHash: agentDraft.hash }, '/api/agents'));
-      setAgentDraft(null); setNotice({ message: 'Agent 名单已保存，已有署名记录保留原样。' });
-    } catch (error) { setAgentError((error as Error).message); }
     finally { setBusy(false); }
   }
 
@@ -548,7 +512,7 @@ function App() {
 
   useEffect(() => {
     function keyboard(event: KeyboardEvent) {
-      if (event.ctrlKey || event.metaKey || event.altKey || form || agentDraft || handoffProject || summaryCopy !== null || gitCopy !== null || worktreeOpen || workspacePicker || settingsOpen || moreOpen || currentId || busy || editing || taskEdit || event.isComposing) return;
+      if (event.ctrlKey || event.metaKey || event.altKey || form || handoffProject || summaryCopy !== null || gitCopy !== null || worktreeOpen || workspacePicker || settingsOpen || moreOpen || currentId || busy || editing || taskEdit || event.isComposing) return;
       const target = event.target as HTMLElement;
       if (target.closest('input, textarea, select, [contenteditable="true"]')) return;
       if (event.key === 'Escape') { setSelected(''); return; }
@@ -565,7 +529,7 @@ function App() {
     }
     window.addEventListener('keydown', keyboard);
     return () => window.removeEventListener('keydown', keyboard);
-  }, [navOrder, selected, form, agentDraft, handoffProject, summaryCopy, gitCopy, worktreeOpen, workspacePicker, settingsOpen, moreOpen, currentId, busy, editing, taskEdit]);
+  }, [navOrder, selected, form, handoffProject, summaryCopy, gitCopy, worktreeOpen, workspacePicker, settingsOpen, moreOpen, currentId, busy, editing, taskEdit]);
   useEffect(() => { setTaskEdit(null); }, [currentId]);
   // Toasts are transient: successes close quickly, errors stay long enough to read.
   useEffect(() => {
@@ -881,7 +845,6 @@ function App() {
       <div className={styles.headerActions}>
         {currentId && <a className={styles.textLink} href="#">← 返回总览</a>}
         <button className={`${styles.quietButton} ${styles.textSizeButton}`} aria-label="显示设置" aria-haspopup="dialog" aria-expanded={settingsOpen} title="显示设置" onClick={() => setSettingsOpen(true)}>Aa</button>
-        <button className={styles.quietButton} disabled={busy || Boolean(editing)} onClick={() => void openAgents()}><Icon name="people" size={15} />Agent 名单</button>
         {!currentId && <button className={styles.primaryButton} onClick={() => openForm()}><Icon name="plus" />添加项目</button>}
       </div>
     </header>
@@ -992,18 +955,6 @@ function App() {
               </form> : current.summary ? <div className={styles.markdown}><SummaryMarkdown text={current.summary} /></div> : <p className={styles.summaryEmpty}>收工时，把收工词发给当前 Agent，回写后刷新。也可以在这里手动补记。</p>}
             </div>}
           </section>}
-          {current.state === 'ok' && <section className={`${styles.summaryCard} ${styles.historyCard} ${!openSections.history ? styles.collapsedSection : ''}`} aria-label="工作留痕">
-            <div className={styles.summaryHeading}>
-              <h2>工作留痕</h2>
-              <div className={styles.sectionHeadingActions}>
-                <span className={`${styles.historyHint} ${historyView?.outOfOrder ? styles.historyAdjusted : ''}`.trim()} title={historyHintTitle}>{historyHint}</span>
-                <button className={`${styles.quietButton} ${styles.sectionToggle}`} aria-expanded={openSections.history} aria-controls="history-content" aria-label={openSections.history ? '收起工作留痕' : '展开工作留痕'} title={openSections.history ? '收起工作留痕' : '展开工作留痕'} onClick={() => toggleSection('history')}><Icon name="chevron" size={16} /></button>
-              </div>
-            </div>
-            {openSections.history && <div id="history-content" className={styles.sectionBody}>
-              {current.history ? <div className={styles.markdown}><SummaryMarkdown text={historyView?.text ?? current.history} /></div> : <p className={styles.summaryEmpty}>暂无留痕。收工时选择署名，让 Agent 追加本次推进和验证结果；未完成的工作也可以记录。</p>}
-            </div>}
-          </section>}
           {current.state === 'ok' && git.id === current.id && <section className={`${styles.gitCard} ${!openSections.git ? styles.collapsedSection : ''}`} aria-label="Git 历史">
             <div className={styles.summaryHeading}>
               <h2>Git 历史</h2>
@@ -1036,7 +987,7 @@ function App() {
               <span className={`${styles.skillDot} ${skillDotTone[skill.status?.state ?? ''] ?? ''}`} aria-hidden="true" />
               <strong>{skill.loading ? '正在检查项目 Skill…' : skill.error || (skill.status ? skillLabels[skill.status.state] : '尚未检查')}</strong>
               {skill.status && <span className={styles.skillCount} title={`${skill.status.counts.ready} 个落点已就绪，共 ${skillCounted(skill.status)} 个已添加`}>{skillReady(skill.status)}</span>}
-              {skill.status?.state === 'ready' && <span className={styles.skillHint}>可以对 Agent 说：“使用 isle（案屿）Skill 收工回写，署名 Codex”。</span>}
+              {skill.status?.state === 'ready' && <span className={styles.skillHint}>可以对 Agent 说：“使用 isle（案屿）Skill 收工回写”。</span>}
             </p>
             <dl className={styles.skillNotes}>
               <div className={styles.skillNoteItem}>
@@ -1137,7 +1088,7 @@ function App() {
               </div>;
             })()}
           </section>}
-          <footer className={styles.projectFooter}><span>任务、摘要与留痕保存在 TASKS.md 中</span><span>案屿只读取记录、生成文字，不执行项目命令</span></footer>
+          <footer className={styles.projectFooter}><span>任务与摘要保存在 TASKS.md 中</span><span>案屿只读取记录、生成文字，不执行项目命令</span></footer>
         </> : <p className={styles.emptyText}>{loading ? '正在读取项目…' : '该项目不存在或已被移除。'}</p>}
       </> : <>
         <div className={styles.toolbar}>
@@ -1217,12 +1168,6 @@ function App() {
       <div className={styles.sizePreview} aria-hidden="true"><span>项目交接单</span><p>停在 v0.20 能力集；下一步按用户安排做真实交接或性能复测。</p></div>
       <div className={styles.dialogActions}><button className={styles.primary} onClick={() => setSettingsOpen(false)}>完成</button></div>
     </div></Modal>}
-    {agentDraft && <Modal title="Agent 名单" close={() => { if (!busy) setAgentDraft(null); }}><form className={styles.projectForm} onSubmit={saveAgents}>
-      <p>每行一个名称，可写工具名或你确认的模型名。名单用于交接时选择署名；改名或移除不会修改过去的留痕。</p>
-      <label>Agent 名称<textarea autoFocus className={styles.agentInput} value={agentDraft.value} maxLength={4000} disabled={busy || agentDraft.hash === null} onChange={event => setAgentDraft({ ...agentDraft, value: event.target.value })} placeholder={'Codex\nOpenCode\nTrae'} /></label>
-      {agentError && <p className={styles.formError} role="alert">{agentError}</p>}
-      <div className={styles.dialogActions}><button type="button" className={styles.secondary} disabled={busy} onClick={() => setAgentDraft(null)}>取消</button><button className={styles.primary} disabled={busy || agentDraft.hash === null}>{busy ? '保存中…' : '保存名单'}</button></div>
-    </form></Modal>}
     {form && <Modal title={form === 'add' ? '添加项目' : '重新指向'} close={() => { if (!busy) setForm(null); }}><form onSubmit={register} className={styles.projectForm}><label>项目目录<input autoFocus required value={formPath} onChange={event => setFormPath(event.target.value)} placeholder={'D:\\work\\my-project'} disabled={busy} autoComplete="off" /></label><label>项目名称 <span>可选，留空使用目录名</span><input value={formName} maxLength={120} onChange={event => setFormName(event.target.value)} placeholder="例如：棱镜" disabled={busy} /></label>
       <label className={styles.skillInstallLabel}><input type="checkbox" checked={installSkill} disabled={busy} onChange={event => setInstallSkill(event.target.checked)} /><span>安装项目级案屿 Skill<small>生成 .agents、.claude、.trae 的项目入口；官方旧版会升级，改过的同名文件不覆盖。</small></span></label>
       {formError && <p className={styles.formError} role="alert">{formError}</p>}<div className={styles.dialogActions}><button type="button" className={styles.secondary} disabled={busy} onClick={() => setForm(null)}>取消</button><button className={styles.primary} disabled={busy}>{busy ? '正在保存…' : form === 'add' ? '添加项目' : '保存'}</button></div></form></Modal>}
@@ -1242,7 +1187,7 @@ function App() {
       <div className={styles.dialogActions}><button className={styles.secondary} disabled={busy} onClick={() => setSkillDelete(null)}>取消</button><button className={`${styles.primary} ${styles.dangerButton}`} disabled={busy} onClick={() => void deleteSkillTarget()}>{busy ? '正在删除…' : '删除'}</button></div>
     </div></Modal>}
     {taskDelete && <Modal title="删除任务" close={() => { if (!busy) setTaskDelete(null); }}><div className={styles.projectForm}>
-      <p>从「{taskDelete.project.name}」的 TASKS.md 删除这条任务？只删任务行，交接摘要和工作留痕不会改动。</p>
+      <p>从「{taskDelete.project.name}」的 TASKS.md 删除这条任务？只删任务行，交接摘要不会改动。</p>
       <p className={styles.taskDeleteTitle}>{taskDelete.task.title}</p>
       <div className={styles.dialogActions}><button className={styles.secondary} disabled={busy} onClick={() => setTaskDelete(null)}>取消</button><button className={`${styles.primary} ${styles.dangerButton}`} disabled={busy} onClick={() => void removeTask()}>{busy ? '正在删除…' : '删除任务'}</button></div>
     </div></Modal>}
@@ -1251,15 +1196,11 @@ function App() {
       <p>{handoffMode === 'close' ? '发给正在工作的 Agent，让它整理实际结果并回写。回写后刷新，再把开工词交给下一家。' : '带上最新记录，交给下一位 Agent 接着做。打开和复制时都会重新读取任务文件。'}</p>
       <div className={styles.transferTabs} role="group" aria-label="指令格式"><button aria-pressed={transferFormat === 'skill'} disabled={busy || skill.id !== handoffProject.id || skill.status?.files[0]?.state !== 'ready'} onClick={() => { setTransferFormat('skill'); setTransferNote(''); }}>Skill 短指令</button><button aria-pressed={transferFormat === 'full'} disabled={busy} onClick={() => { setTransferFormat('full'); setTransferNote(''); }}>完整提示词</button></div>
       {transferFormat === 'full' && skill.status?.state !== 'ready' && <p className={styles.skillDescription}>项目 Skill 尚未全部就绪，当前使用完整提示词；可在项目页安装或检查。</p>}
-      <label>{handoffMode === 'close' ? '本次署名' : '接手 Agent'}<select aria-describedby="author-hint" disabled={busy} value={authors[handoffMode]} onChange={event => { setAuthors({ ...authors, [handoffMode]: event.target.value }); setTransferNote(''); }}>
-        <option value="">未指定，由 Agent 向我确认署名</option>
-        {[...new Set([...(data?.agents ?? []), ...(authors[handoffMode] ? [authors[handoffMode]] : [])])].map(name => <option key={name} value={name}>{name}</option>)}
-      </select></label><span id="author-hint" className={styles.authorHint}>收工时追加本次贡献并署名。自定义名称可在页头“Agent 名单”中维护。</span>
       {handoffMode === 'start' && <><label>本次目标 <span>可选</span><input disabled={busy} value={goal} maxLength={1000} onChange={event => setGoal(event.target.value)} placeholder="留空按下一步继续，也可以指定这次要做的事" /></label><label>完成标准 <span>可选</span><input disabled={busy} value={criteria} maxLength={800} onChange={event => setCriteria(event.target.value)} placeholder="例如：通过所有单元测试" /></label></>}
-      <textarea className={`${styles.handoff} ${transferFormat === 'skill' ? styles.shortInstruction : ''}`} aria-label={handoffMode === 'close' ? '收工词预览' : '开工词预览'} readOnly value={transferText(handoffProject, handoffMode, transferFormat, authors[handoffMode], criteria, goal)} onFocus={event => event.target.select()} />
+      <textarea className={`${styles.handoff} ${transferFormat === 'skill' ? styles.shortInstruction : ''}`} aria-label={handoffMode === 'close' ? '收工词预览' : '开工词预览'} readOnly value={transferText(handoffProject, handoffMode, transferFormat, criteria, goal)} onFocus={event => event.target.select()} />
       {handoffMode === 'close' && <details className={styles.summaryPreview}><summary>当前交接摘要</summary><div className={styles.markdown}><SummaryMarkdown text={handoffProject.summary || '暂无摘要。'} /></div></details>}
       {transferNote && <p className={styles.transferNote} role="status">{transferNote}</p>}
-      <div className={styles.dialogActions}>{handoffMode === 'close' && <button className={styles.secondary} disabled={busy} onClick={() => void refreshTransfer()}><Icon name="refresh" />已回写，刷新记录</button>}<button className={styles.primary} disabled={busy} onClick={() => void copy(handoffProject, handoffMode, criteria, goal, authors[handoffMode], transferFormat)}><Icon name="copy" />{busy ? '读取中…' : transferFormat === 'skill' ? '复制短指令' : handoffMode === 'close' ? '复制收工词' : '复制开工词'}</button></div>
+      <div className={styles.dialogActions}>{handoffMode === 'close' && <button className={styles.secondary} disabled={busy} onClick={() => void refreshTransfer()}><Icon name="refresh" />已回写，刷新记录</button>}<button className={styles.primary} disabled={busy} onClick={() => void copy(handoffProject, handoffMode, criteria, goal, transferFormat)}><Icon name="copy" />{busy ? '读取中…' : transferFormat === 'skill' ? '复制短指令' : handoffMode === 'close' ? '复制收工词' : '复制开工词'}</button></div>
     </div></Modal>}
     {summaryCopy !== null && <Modal title="复制交接摘要" close={() => setSummaryCopy(null)}><div className={styles.projectForm}><p>浏览器未允许自动复制，请选中下方原文后复制。</p><textarea autoFocus className={styles.handoff} aria-label="交接摘要原文" readOnly value={summaryCopy} onFocus={event => event.target.select()} /><div className={styles.dialogActions}><button className={styles.secondary} onClick={() => setSummaryCopy(null)}>关闭</button></div></div></Modal>}
     {workspacePicker && <Modal title="添加已有工作区" close={() => { if (!busy) setWorkspacePicker(null); }}><div className={styles.projectForm}>

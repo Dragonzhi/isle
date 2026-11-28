@@ -182,12 +182,6 @@ test('HTTP requires authentication, exact origin/host and JSON; only registered 
   assert.equal(invalidHost, 403);
   assert.equal((await fetch(origin + '/_instance')).status, 403);
   const snapshot = await (await fetch(origin + '/api/projects', { headers: { Cookie: cookie } })).json();
-  assert.equal((await fetch(origin + '/api/agents', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 401);
-  assert.equal((await fetch(origin + '/api/agents', { method: 'PATCH', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: '{}' })).status, 403);
-  const agentsSaved = await fetch(origin + '/api/agents', { method: 'PATCH', headers, body: JSON.stringify({ agents: ['Codex', '自定义 Agent'], settingsHash: snapshot.settingsHash }) });
-  assert.equal(agentsSaved.status, 200);
-  assert.deepEqual((await agentsSaved.json()).agents, ['Codex', '自定义 Agent']);
-  assert.equal((await fetch(origin + '/api/agents', { method: 'PATCH', headers, body: JSON.stringify({ agents: ['旧名单'], settingsHash: snapshot.settingsHash }) })).status, 409);
   const added = await fetch(origin + '/api/projects', { method: 'POST', headers, body: JSON.stringify({ path: fixtureData.project, registryHash: snapshot.registryHash }) });
   assert.equal(added.status, 201);
   const board = await added.json();
@@ -357,7 +351,7 @@ test('closeout requests explicit writeback and incoming prompt carries facts and
   const outgoing = closeout(project);
   assert.ok(outgoing.includes('停止新增工作'));
   assert.ok(outgoing.includes('## 交接摘要'));
-  assert.ok(outgoing.includes('没有验证的明确写“未验证”'));
+  assert.ok(outgoing.includes('没有就写“无”'));
   assert.ok(outgoing.includes('如果无法写文件'));
   const incoming = handoff(project, '样例通过', '只验证现有修改');
   assert.ok(incoming.includes(project.summary));
@@ -389,80 +383,38 @@ test('summary Markdown renders headings, GFM tables, task lists and code without
   assert.ok(html.includes('[图片：示意图]'));
 });
 
-test('both transfer prompts require task-list maintenance before summary and do not invent tasks', () => {
+test('both transfer prompts require task-list maintenance before the four-line summary and do not invent tasks', () => {
   const project = { name: '项目', path: 'D:\\work\\project', next: '先验证' };
   for (const prompt of [closeout(project), handoff(project)]) {
     const tasks = prompt.indexOf('一、先维护 ## 待办、## 进行中、## 已完成');
-    const summary = prompt.indexOf('二、再在 ## 交接摘要');
-    const history = prompt.indexOf('三、在 ## 工作留痕');
-    const metadata = prompt.indexOf('四、将 next 更新');
-    assert.ok(tasks >= 0 && tasks < summary && summary < history && history < metadata);
+    const summary = prompt.indexOf('二、把 ## 交接摘要 整段换成当前状态');
+    const metadata = prompt.indexOf('三、将 next 更新');
+    assert.ok(tasks >= 0 && tasks < summary && summary < metadata);
     assert.ok(prompt.includes('交接摘要不能替代任务清单'));
     assert.ok(prompt.includes('原来没有任务条目，应按实际结果补入对应分节'));
     assert.ok(prompt.includes('明确留下的下一个行动项也应列入待办'));
     assert.ok(prompt.includes('已有相同任务则更新原条目，不重复新增'));
     assert.ok(prompt.includes('纯讨论且没有新增行动项时可以保持任务清单不变'));
     assert.ok(prompt.includes('不能只更新摘要就宣告收工回写完成'));
-    assert.ok(prompt.includes('本次署名尚未指定，请向用户确认'));
-    assert.ok(prompt.includes('部分推进也记录'));
-    assert.ok(prompt.includes('不能作为实际作者依据'));
-    assert.ok(prompt.includes('相同一轮收工不要重复追加'));
+    assert.ok(prompt.includes('覆盖旧内容，不追加轮次，不写日期与署名'));
+    assert.ok(prompt.includes('- 依据：为什么这样做'));
+    assert.ok(prompt.includes('- 未验证：还没实测的部分'));
+    assert.ok(!prompt.includes('工作留痕'));
     assert.ok(prompt.includes('不要给标题追加日期、署名或其他说明'));
     assert.ok(prompt.includes('继续维护原分节，不另建同名分节'));
   }
-  assert.ok(closeout(project, 'OpenCode').includes('本次署名使用“OpenCode”'));
-  assert.ok(handoff(project, '', '', 'Trae').includes('本次署名使用“Trae”'));
 });
 
-test('contribution history is context, not tasks, and survives unrelated edits byte for byte', () => {
-  const history = '- 2026-10-16 · Codex：部分修改；未验证。\r\n- 2026-10-17 · Trae：完成渲染修复；界面验证通过。\r\n### 备注\r\n````md\r\n## 已完成\r\n```\r\n- [x] 示例\r\n````\r\n';
-  const original = Buffer.from(`\uFEFF# 项目\r\nnext: 原提示\r\nupdated: 2020-01-01\r\n## 交接摘要\r\n原摘要\r\n## 工作留痕\r\n${history}## 进行中\r\n- [ ] 真实任务 @codex\r\n`);
+test('legacy work-trail sections stay out of the task list and survive unrelated edits byte for byte', () => {
+  const trail = '- 2026-10-16 · Codex：部分修改；未验证。\r\n- 2026-10-17 · Trae：完成渲染修复；界面验证通过。\r\n### 备注\r\n````md\r\n## 已完成\r\n```\r\n- [x] 示例\r\n````\r\n';
+  const original = Buffer.from(`\uFEFF# 项目\r\nnext: 原提示\r\nupdated: 2020-01-01\r\n## 交接摘要\r\n原摘要\r\n## 工作留痕\r\n${trail}## 进行中\r\n- [ ] 真实任务 @codex\r\n`);
   const parsed = parseTasks(original);
-  assert.equal(parsed.history, history.replace(/\r\n/g, '\n').trimEnd());
+  assert.equal(parsed.summary, '原摘要');
   assert.deepEqual(parsed.tasks.map(task => task.title), ['真实任务']);
   assert.ok(!parsed.warnings.some(warning => warning.includes('分节')));
   const saved = updateRecord(original, { next: '新提示', summary: '最新摘要' });
-  assert.ok(saved.toString().includes(`## 工作留痕\r\n${history}## 进行中`));
-  assert.equal(parseTasks(saved).history, parsed.history);
-  assert.equal(parseTasks(Buffer.from('# 旧项目\n## 待办\n- [ ] 保留')).history, '');
-  const duplicate = parseTasks(Buffer.from('## 工作留痕\nA\n## 工作留痕\nB\n'));
-  assert.equal(duplicate.history, 'A\n\nB');
-  assert.ok(duplicate.warnings.some(warning => warning.includes('工作留痕分节重复')));
-});
-
-test('agent settings preserve unrelated values, do not expose secrets, and reject stale or invalid writes', async t => {
-  const { store } = await fixture(t);
-  let snapshot = await store.snapshot();
-  assert.deepEqual(snapshot.agents, ['Codex', 'OpenCode', 'Trae']);
-  await fs.writeFile(store.settingsFile, JSON.stringify({ key: 'test-secret', model: 'existing', other: { enabled: true } }));
-  await assert.rejects(store.saveAgents(['Agent'], snapshot.settingsHash), /设置已变化/);
-  snapshot = await store.snapshot();
-  assert.ok(!JSON.stringify(snapshot).includes('test-secret'));
-  const saved = await store.saveAgents([' Codex ', '自定义 Agent'], snapshot.settingsHash);
-  assert.deepEqual(saved.agents, ['Codex', '自定义 Agent']);
-  assert.deepEqual(JSON.parse(await fs.readFile(store.settingsFile, 'utf8')), { key: 'test-secret', model: 'existing', other: { enabled: true }, agents: ['Codex', '自定义 Agent'] });
-  const bytes = await fs.readFile(store.settingsFile);
-  for (const names of [['Codex', 'codex'], ['换行\n名字'], [''], ['格式：不合法'], ['x'.repeat(61)], null]) {
-    await assert.rejects(store.saveAgents(names, saved.settingsHash));
-    assert.deepEqual(await fs.readFile(store.settingsFile), bytes);
-  }
-  await store.saveAgents([], saved.settingsHash);
-  assert.deepEqual((await store.snapshot()).agents, []);
-});
-
-test('bad settings do not hide projects or overwrite the existing file', async t => {
-  const { store, project } = await fixture(t);
-  await store.register({ path: project, registryHash: (await store.snapshot()).registryHash });
-  await fs.writeFile(store.settingsFile, '{broken settings');
-  const snapshot = await store.snapshot();
-  assert.equal(snapshot.projects[0].state, 'ok');
-  assert.equal(snapshot.settingsHash, null);
-  assert.ok(snapshot.warnings.some(warning => warning.includes('Agent 名单无法读取')));
-  await assert.rejects(store.saveAgents(['Codex'], snapshot.settingsHash), /格式无效/);
-  assert.equal(await fs.readFile(store.settingsFile, 'utf8'), '{broken settings');
-  await fs.writeFile(store.settingsFile, '');
-  await assert.rejects(store.saveAgents(['Codex'], hash('')), /格式无效/);
-  assert.equal((await store.snapshot()).settingsHash, null);
+  assert.ok(saved.toString().includes(`## 工作留痕\r\n${trail}## 进行中`));
+  assert.equal(parseTasks(saved).summary, '最新摘要');
 });
 
 test('dated context headings are recognized conservatively and never become tasks', () => {
@@ -470,7 +422,6 @@ test('dated context headings are recognized conservatively and never become task
     const file = Buffer.from(`# 项目\nnext: 保留\nupdated: 2026-10-16\n## 交接摘要${suffix}\n- [x] 摘要里的说明\n\n## 工作留痕${suffix}\n- 2026-10-17 · Codex：部分推进；未验证。\n\n## 进行中\n- [ ] 实际任务 @codex\n`);
     const parsed = parseTasks(file);
     assert.equal(parsed.summary, '- [x] 摘要里的说明');
-    assert.equal(parsed.history, '- 2026-10-17 · Codex：部分推进；未验证。');
     assert.deepEqual(parsed.tasks.map(task => task.title), ['实际任务']);
     assert.equal(parsed.updated, '2026-10-16'); // Heading dates do not replace metadata.
     assert.ok(!parsed.warnings.some(warning => warning.includes('分节')));
@@ -846,26 +797,9 @@ test('task endpoint edits a title while keeping tags and hash protection', async
   assert.equal(stale.status, 409);
 });
 
-test('dated summary rounds beyond the 3-round window are warned about', () => {
+test('legacy dated summary rounds are kept without window warnings', () => {
   const rounds = (count: number) => `## 交接摘要\n${Array.from({ length: count }, (_, index) => `### 2026-10-${String(index + 10)} 第 ${index + 1} 轮\n- 变更：记一笔`).join('\n')}\n`;
   const over = parseTasks(Buffer.from(`# 项目\nnext: 保留\n\n${rounds(5)}`));
-  assert.ok(over.warnings.includes('交接摘要已累计 5 轮分节，只保留最近 3 轮；更早的见 Git 提交。'));
+  assert.ok(!over.warnings.some(warning => warning.includes('轮分节')));
   assert.equal(over.summary, rounds(5).replace('## 交接摘要\n', '').trimEnd());
-  const atWindow = parseTasks(Buffer.from(`# 项目\nnext: 保留\n\n${rounds(3)}`));
-  assert.ok(!atWindow.warnings.some(warning => warning.includes('轮分节')));
-  // 代码块里的示例标题只是示例，不计入轮次。
-  const fenced = parseTasks(Buffer.from(`# 项目\nnext: 保留\n\n${rounds(2)}\n\`\`\`md\n### 2026-10-20 示例\n### 2026-10-21 示例\n\`\`\`\n`));
-  assert.ok(!fenced.warnings.some(warning => warning.includes('轮分节')));
-});
-
-test('history entries beyond the 12-entry window are warned about', () => {
-  const entries = (count: number) => Array.from({ length: count }, (_, index) => `- 2026-10-${String(index + 10)} · Codex：记录 ${index + 1}`).join('\n');
-  const over = parseTasks(Buffer.from(`# 项目\nnext: 保留\n\n## 工作留痕\n${entries(14)}\n`));
-  assert.ok(over.warnings.includes('工作留痕已 14 条，超出 12 条窗口；更早的见 Git 提交。'));
-  assert.equal(over.history, entries(14));
-  const atWindow = parseTasks(Buffer.from(`# 项目\nnext: 保留\n\n## 工作留痕\n${entries(12)}\n`));
-  assert.ok(!atWindow.warnings.some(warning => warning.includes('条窗口')));
-  // 代码块里的示例列表条目只是示例，不计入条数。
-  const fenced = parseTasks(Buffer.from(`# 项目\nnext: 保留\n\n## 工作留痕\n${entries(11)}\n\`\`\`md\n- 2026-11-01 · 示例\n- 2026-11-02 · 示例\n\`\`\`\n`));
-  assert.ok(!fenced.warnings.some(warning => warning.includes('条窗口')));
 });

@@ -11,7 +11,7 @@ const BODY = [
   MARKER_BEGIN,
   '## 案屿（Isle）项目交接',
   '',
-  '本项目用案屿管理任务与交接记录。开工或收工前，先读取 `.agents/skills/isle/SKILL.md` 并按其规范执行；任务、交接摘要与工作留痕在项目根目录的 `TASKS.md`。',
+  '本项目用案屿管理任务与交接记录。开工或收工前，先读取 `.agents/skills/isle/SKILL.md` 并按其规范执行；任务与交接摘要在项目根目录的 `TASKS.md`。',
   MARKER_END,
 ];
 

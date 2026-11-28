@@ -95,7 +95,6 @@ export async function createApplication(options: { home: string; dev?: boolean; 
         if (req.method === 'POST' && skillRoute) { json(await store.installProjectSkill(skillRoute[1])); return; }
         if (req.method === 'PATCH' && skillRoute) { json(await store.setProjectTarget(skillRoute[1], { key: input.key, enabled: input.enabled })); return; }
         if (req.method === 'DELETE' && skillRoute) { json(await store.removeProjectSkill(skillRoute[1])); return; }
-        if (req.method === 'PATCH' && url.pathname === '/api/agents') { json(await store.saveAgents(input.agents, input.settingsHash)); return; }
         if (req.method === 'POST' && url.pathname === '/api/projects') { json(await store.register({ path: input.path, name: input.name, registryHash: input.registryHash, installSkill: input.installSkill }), 201); return; }
         const match = url.pathname.match(/^\/api\/projects\/([a-f0-9]{24})(\/repoint)?$/);
         if (!match) throw new AppError('接口不存在。', 404);

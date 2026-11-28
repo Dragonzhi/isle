@@ -147,14 +147,14 @@ test('skill API requires a registered project, authentication, origin and JSON',
 
 test('short instructions carry scope and caller choices, without embedding the writeback protocol', () => {
   const project = { name: '案屿', path: 'D:\\项目 with spaces', next: '旧提示', summary: '不应复制的长摘要' };
-  const close = skillTransfer(project, 'close', 'Codex');
+  const close = skillTransfer(project, 'close');
   assert.ok(close.length < 400 && close.includes(project.path));
-  assert.ok(close.includes('署名：Codex') && close.includes('.agents/skills/isle/SKILL.md'));
+  assert.ok(close.includes('.agents/skills/isle/SKILL.md'));
   assert.ok(close.includes('不新增实现、补跑验证或提交代码'));
   assert.ok(!close.includes(project.summary) && !close.includes('## 已完成'));
-  const start = skillTransfer(project, 'start', 'OpenCode', '只读核对', '检查交接是否一致');
-  assert.ok(start.includes('检查交接是否一致') && start.includes('只读核对') && start.includes('署名：OpenCode'));
-  assert.ok(skillTransfer(project, 'close').includes('先向我确认'));
+  const start = skillTransfer(project, 'start', '只读核对', '检查交接是否一致');
+  assert.ok(start.includes('检查交接是否一致') && start.includes('只读核对'));
+  assert.ok(skillTransfer(project, 'start').includes('先读完整 TASKS.md'));
 });
 
 test('published older versions are upgraded while user-edited files are never overwritten', async t => {

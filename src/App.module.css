@@ -103,8 +103,7 @@
 .projectForm > p { font-size: 12px; line-height: 1.8; color: #849077; margin: 15px 0 22px; }
 .projectForm label { display: block; font-size: 12px; color: #5f7054; margin-top: 20px; }
 .projectForm label > span { font-size: 10px; color: #99a089; margin-left: 7px; }
-.projectForm input, .projectForm select, .agentInput { display: block; width: 100%; border: 1px solid #d6ddca; padding: 11px 12px; color: #3d5036; background: #fefefb; border-radius: 5px; font-size: 13px; margin-top: 8px; }
-.agentInput { min-height: 180px; resize: vertical; line-height: 1.8; }
+.projectForm input, .projectForm select{ display: block; width: 100%; border: 1px solid #d6ddca; padding: 11px 12px; color: #3d5036; background: #fefefb; border-radius: 5px; font-size: 13px; margin-top: 8px; }
 .projectForm .skillInstallLabel { display: flex; align-items: flex-start; gap: 10px; padding: 13px; border: 1px solid #dce3d2; border-radius: 6px; background: #f0f4e8; }
 .projectForm .skillInstallLabel input { width: 16px; height: 16px; margin: 3px 0 0; flex-shrink: 0; }
 .projectForm .skillInstallLabel > span { font-size: 13px; color: #4b6440; margin: 0; line-height: 1.7; }
@@ -119,8 +118,6 @@
 .handoff.shortInstruction { min-height: 200px; font-size: 13px; }
 .agentNav { text-align: left; padding: 12px; font-size: 12px; color: #718476; border: 0; background: transparent; border-radius: 7px; }
 .agentNav:hover { background: #e9eedf; }
-.authorHint { display: block; margin-top: 8px; line-height: 1.7; font-weight: normal; }
-.historyHint { font-size: 11px; color: #829076; }
 .projectForm input::placeholder { color: #a8af9b; }
 .dialogActions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 25px; }
 .projectForm .formError { color: #aa6246; margin-bottom: 0; }
@@ -191,7 +188,6 @@
 .summaryHeading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 15px; margin-bottom: 20px; }
 .summaryHeading h2 { font-size: 23px; font-weight: 600; margin: 0; color: #304730; }
 .summaryHeading .textButton { display: inline-flex; align-items: center; gap: 5px; }
-.projectPage .historyHint { font-size: 13px; color: #6c7d60; }
 .projectPage .markdown { font-size: 16px; line-height: 1.95; color: #405539; max-height: none; overflow: visible; }
 .projectPage .markdown h1, .projectPage .markdown h2, .projectPage .markdown h3, .projectPage .markdown h4, .projectPage .markdown h5, .projectPage .markdown h6 { font-size: 18px; margin-top: 24px; }
 .projectPage .markdown > :first-child { margin-top: 0; }
@@ -199,11 +195,6 @@
 .projectPage .markdown table { display: block; max-width: 100%; overflow-x: auto; font-size: 14px; }
 .projectPage .summaryEmpty { font-size: 15px; line-height: 1.9; color: #6c7d60; }
 .projectPage .summaryInput { font-size: 16px; line-height: 1.9; min-height: 300px; }
-.historyCard { background: #f3f5ec; }
-.historyCard .markdown > ul { list-style: none; padding-left: 10px; }
-.historyCard .markdown > ul > li { position: relative; margin: 0; padding: 0 0 22px 23px; border-left: 2px solid #ccd9bf; }
-.historyCard .markdown > ul > li:last-child { padding-bottom: 0; }
-.historyCard .markdown > ul > li::before { content: ''; position: absolute; left: -6px; top: 11px; width: 10px; height: 10px; border: 2px solid #f3f5ec; border-radius: 50%; background: #7d9971; }
 .markdown { overflow-wrap: anywhere; font-size: 13px; line-height: 1.85; color: #53654c; max-height: 380px; overflow: auto; }
 .markdown > :first-child { margin-top: 0; }
 .markdown > :last-child { margin-bottom: 0; }
@@ -806,14 +797,10 @@
   border-radius: 0;
   background: var(--sheet);
 }
-.historyCard { background: #f1f0e9; }
 .gitCard { margin: 18px 0; padding: 24px 28px; border: 1px solid var(--line); border-radius: 0; background: #f1f0e9; }
 .summaryHeading { display: flex; align-items: center; justify-content: space-between; gap: 15px; flex-wrap: wrap; margin: 0 0 18px; }
 .summaryHeading h2 { margin: 0; color: var(--ink); font: 700 22px/1.3 var(--head); }
 .summaryHeading .textButton { display: inline-flex; align-items: center; gap: 5px; }
-.historyHint { color: var(--muted); font-size: 12px; }
-.projectPage .historyHint { color: var(--muted); font-size: 12px; }
-.historyAdjusted { color: var(--olive); }
 .markdown, .projectPage .markdown {
   max-height: none;
   overflow: visible;
@@ -846,10 +833,6 @@
 .markdown th, .markdown td { padding: 6px 9px; border: 1px solid var(--line); text-align: left; }
 .markdown th { background: #ecebe3; font-weight: 600; }
 .markdown hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
-.historyCard .markdown > ul { list-style: none; padding-left: 10px; }
-.historyCard .markdown > ul > li { position: relative; margin: 0; padding: 0 0 20px 22px; border-left: 1px solid var(--line-dark); }
-.historyCard .markdown > ul > li:last-child { padding-bottom: 0; }
-.historyCard .markdown > ul > li::before { content: ''; position: absolute; left: -5px; top: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--sage); }
 .summaryEmpty, .projectPage .summaryEmpty { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.8; }
 .summaryInput, .projectPage .summaryInput {
   width: 100%;
@@ -901,18 +884,6 @@
 .projectForm > p { margin: 14px 0 18px; color: var(--muted); font-size: 13px; line-height: 1.8; }
 .projectForm label { display: block; margin-top: 16px; color: var(--ink-2); font-size: 12px; }
 .projectForm label > span { margin-left: 7px; color: var(--muted); font-size: 12px; }
-.projectForm input, .projectForm select, .agentInput {
-  display: block;
-  width: 100%;
-  margin-top: 7px;
-  padding: 10px 11px;
-  border: 1px solid var(--line-dark);
-  border-radius: 0;
-  background: var(--sheet);
-  color: var(--ink);
-  font-size: 14px;
-}
-.agentInput { min-height: 170px; resize: vertical; line-height: 1.8; }
 .projectForm .skillInstallLabel { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 0; background: #f1f0e9; }
 .projectForm .skillInstallLabel input { width: 16px; height: 16px; margin: 2px 0 0; flex: none; }
 .projectForm .skillInstallLabel > span { margin: 0; color: var(--ink-2); font-size: 13px; line-height: 1.7; }
@@ -945,7 +916,6 @@
 }
 .transferTabs > button[aria-pressed="true"] { background: #e8e6dd; border-color: var(--ink); color: var(--ink); }
 .transferTabs > span { color: var(--muted); font-size: 12px; }
-.authorHint { display: block; margin-top: 8px; color: var(--muted); font-size: 12px; line-height: 1.7; }
 .summaryPreview { margin-top: 14px; color: var(--muted); font-size: 12px; }
 .summaryPreview summary { margin-bottom: 8px; cursor: pointer; }
 .projectForm .transferNote { margin: 0 0 4px; padding: 9px 10px; border-radius: 0; background: #e9e7de; color: var(--ink-2); font-size: 12px; }
@@ -1237,11 +1207,11 @@
 .dialogHeading h2 { letter-spacing: .01em; }
 
 /* ── 输入控件 ── */
-.projectForm input, .projectForm select, .agentInput, .summaryInput, .handoff,
+.projectForm input, .projectForm select, .summaryInput, .handoff,
 .editForm > input, .contextCard .editForm input, .slipNext .editForm input, .projectForm textarea {
   transition: border-color .16s var(--ease), background-color .16s var(--ease);
 }
-.projectForm input:hover:not(:focus), .projectForm select:hover:not(:focus), .agentInput:hover:not(:focus),
+.projectForm input:hover:not(:focus), .projectForm select:hover:not(:focus),
 .summaryInput:hover:not(:focus), .handoff:hover:not(:focus), .editForm > input:hover:not(:focus),
 .contextCard .editForm input:hover:not(:focus), .slipNext .editForm input:hover:not(:focus) { border-color: #a9a69a; }
 
@@ -1295,7 +1265,7 @@
 .gitMessage { font-size: 14.5px; }
 .projectForm > p { font-size: 13.5px; line-height: 1.8; }
 .projectForm label { font-size: 13px; }
-.projectForm input, .projectForm select, .agentInput { font-size: 14.5px; }
+.projectForm input, .projectForm select{ font-size: 14.5px; }
 .summaryHeading { margin-bottom: 18px; }
 
 /* ── 按钮触感：边框、底色、按压、焦点 ── */
@@ -1532,10 +1502,10 @@
 .brandName small { font-size: var(--fs-meta); }
 .headerMeta, .projectPath, .statusChip, .projectFresh, .projectFlag, .projectGroupNote,
 .tab span, .filter, .slipCount, .slipPath, .slipUpdate, .stamp span, .stamp small,
-.subMeta, .subMuted, .gitDate, .gitHint, .historyHint, .doneLabel, .fieldLabel,
+.subMeta, .subMuted, .gitDate, .gitHint, .doneLabel, .fieldLabel,
 .contextHint, .projectFooter, .listFooter, .doneToggle, .tag, .focusBadge,
 .focusTaskChip, .focusTaskIcon, .taskWarning, .taskGroup h3 small, .editHint,
-.projectForm label > span, .skillInstallLabel small, .authorHint, .summaryPreview,
+.projectForm label > span, .skillInstallLabel small, .summaryPreview,
 .projectForm .transferNote, .comparison, .conflict, .transferTabs > span { font-size: var(--fs-meta); }
 .crumb, .textLink, .projectForm label, .workspaceName,
 .formError, .message { font-size: var(--fs-label); }
@@ -1575,7 +1545,7 @@
 .textSizeButton { width: 34px; padding: 0; font-size: calc(var(--app-font) * .9); font-weight: 600; letter-spacing: .02em; }
 .dialogHeading h2 { font-size: var(--fs-dialog); }
 .projectForm > p { font-size: calc(var(--app-font) * .77); }
-.projectForm input, .projectForm select, .agentInput { font-size: var(--fs-input); }
+.projectForm input, .projectForm select{ font-size: var(--fs-input); }
 .projectForm .skillInstallLabel > span { font-size: calc(var(--app-font) * .78); }
 .projectForm .skillDescription { font-size: var(--fs-small); }
 .handoff, .handoff.shortInstruction { font-size: var(--fs-small); }
@@ -2036,7 +2006,6 @@
 /* ── 压凹的输入、代码与标签 ── */
 .projectForm input:not([type="checkbox"]),
 .projectForm select,
-.agentInput,
 .summaryInput,
 .handoff,
 .editForm > input,
@@ -2049,7 +2018,6 @@
 }
 .projectForm input:not([type="checkbox"]):hover:not(:focus),
 .projectForm select:hover:not(:focus),
-.agentInput:hover:not(:focus),
 .summaryInput:hover:not(:focus),
 .handoff:hover:not(:focus),
 .editForm > input:hover:not(:focus),
@@ -2058,7 +2026,6 @@
 .projectForm textarea:hover:not(:focus) { border-color: #9d9789; }
 .projectForm input:not([type="checkbox"]):focus,
 .projectForm select:focus,
-.agentInput:focus,
 .summaryInput:focus,
 .handoff:focus,
 .editForm > input:focus,
@@ -2238,7 +2205,7 @@
 @media (forced-colors: active) {
   .slip, .contextCard, .taskGroup, .summaryCard, .gitCard, .notice, .errorCard,
   .dialog, .moreMenu, .empty, .emptyIsland { box-shadow: none; border: 1px solid ButtonText; }
-  .projectForm input:not([type="checkbox"]), .projectForm select, .agentInput,
+  .projectForm input:not([type="checkbox"]), .projectForm select,
   .summaryInput, .handoff, .editForm > input, .contextCard .editForm input,
   .slipNext .editForm input, .projectForm textarea { box-shadow: none; border: 1px solid ButtonText; background: Canvas; }
   .stamp span, .statusChip, .projectFlag, .tag, .focusBadge, .focusTaskChip, .taskGroup h3 small,

@@ -56,24 +56,6 @@ function summaryText(lines: string[], section: { start: number; end: number }) {
   return lines.slice(section.start + 1, section.end).join('').replace(/\r\n|\r/g, '\n').replace(/^\n+|\n+$/g, '');
 }
 
-// Counts record lines inside a section, skipping fenced examples the same way summarySections() does.
-function countRecords(lines: string[], section: { start: number; end: number }, isRecord: (line: string) => boolean) {
-  let total = 0;
-  let fence: { marker: string; length: number } | undefined;
-  for (let index = section.start + 1; index < section.end; index++) {
-    const line = lines[index].replace(/[\r\n]+$/, '');
-    const marker = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
-    if (marker) {
-      if (!fence) fence = { marker: marker[1][0], length: marker[1].length };
-      else if (fence.marker === marker[1][0] && marker[1].length >= fence.length && !marker[2].trim()) fence = undefined;
-      continue;
-    }
-    if (fence) continue;
-    if (isRecord(line)) total++;
-  }
-  return total;
-}
-
 // Shared line recognition keeps reads and small, byte-preserving edits in agreement.
 function inspect(text: string) {
   const lines = linesOf(text.replace(/^\uFEFF/, ''));
@@ -105,25 +87,11 @@ export function parseTasks(data: Buffer, modified = new Date()) {
   const { lines, fields } = inspect(text);
   const { sections: summaries, openFence } = summarySections(lines);
   const summary = summaries.map(section => summaryText(lines, section)).join('\n\n');
-  const histories = summarySections(lines, '工作留痕').sections;
-  const history = histories.map(section => summaryText(lines, section)).join('\n\n');
+  // 旧文件里的 ## 工作留痕 仍按非任务区对待：不再展示或写入，但不能被当成任务行。
+  const trails = summarySections(lines, '工作留痕').sections;
   const warnings: string[] = [];
-  if (histories.length > 1) warnings.push('工作留痕分节重复，已合并显示；追加时请合并为一节并保留历史内容。');
   if (summaries.length > 1) warnings.push('交接摘要分节重复，已合并显示；请在原文件中合并为一节后再编辑摘要。');
   if (openFence) warnings.push('文件存在未闭合的代码块，请在原文件中检查分节边界。');
-  // 收工回写的记录窗口：只是读取侧提示阈值，不是硬性上限。
-  const SUMMARY_ROUND_WINDOW = 3;
-  const HISTORY_ENTRY_WINDOW = 12;
-  const rounds = summaries.reduce((count, section) =>
-    count + countRecords(lines, section, line => /^ {0,3}###[ \t]+\d{4}-\d{2}-\d{2}/.test(line)), 0);
-  if (rounds > SUMMARY_ROUND_WINDOW) {
-    warnings.push(`交接摘要已累计 ${rounds} 轮分节，只保留最近 ${SUMMARY_ROUND_WINDOW} 轮；更早的见 Git 提交。`);
-  }
-  const entries = histories.reduce((count, section) =>
-    count + countRecords(lines, section, line => /^[-*][ \t]/.test(line)), 0);
-  if (entries > HISTORY_ENTRY_WINDOW) {
-    warnings.push(`工作留痕已 ${entries} 条，超出 ${HISTORY_ENTRY_WINDOW} 条窗口；更早的见 Git 提交。`);
-  }
   const get = (key: string) => fields.get(key)?.[0]?.value ?? '';
   for (const [key, values] of fields) {
     if (values.length > 1) warnings.push(`${key} 重复出现，当前显示第一项；请在原文件中消除重复后再编辑。`);
@@ -148,11 +116,11 @@ export function parseTasks(data: Buffer, modified = new Date()) {
   const tasks: Task[] = [];
   let section: TaskState = '待办';
   let knownSection = true;
-  let recognized = fields.size > 0 || summaries.length > 0 || histories.length > 0 || text.trim() === '';
+  let recognized = fields.size > 0 || summaries.length > 0 || trails.length > 0 || text.trim() === '';
   let fence = '';
   for (let index = 0; index < lines.length; index++) {
     // Context and contribution records must never become task entries.
-    if ([...summaries, ...histories].some(section => index >= section.start && index < section.end)) continue;
+    if ([...summaries, ...trails].some(section => index >= section.start && index < section.end)) continue;
     const line = lines[index].replace(/[\r\n]+$/, '');
     const marker = line.match(/^\s*(`{3,}|~{3,})/);
     if (marker) {
@@ -166,8 +134,10 @@ export function parseTasks(data: Buffer, modified = new Date()) {
     if (heading) {
       recognized = true;
       const name = (heading[1] ?? '').replace(/[ \t]+#+$/, '').trim();
-      knownSection = ['待办', '进行中', '已完成'].includes(name);
-      section = knownSection ? name as TaskState : '待办';
+      // 旧文件的“工作留痕”是历史区，不报错也不取任务；新记录不再写这一节。
+      const isTaskSection = ['待办', '进行中', '已完成'].includes(name);
+      knownSection = isTaskSection || name === '工作留痕';
+      section = isTaskSection ? name as TaskState : '待办';
       if (!knownSection) warnings.push(`第 ${index + 1} 行的分节“${name}”无法识别，未勾选任务暂归待办。`);
       continue;
     }
@@ -188,7 +158,7 @@ export function parseTasks(data: Buffer, modified = new Date()) {
     tasks.push({ title: title || '未命名任务', tags, state, line: index + 1, conflict });
     if (conflict) warnings.push(`第 ${index + 1} 行的复选框与分节不一致，暂按${state}显示；原文件未修改。`);
   }
-  return { status, next: get('next'), summary, history, updated, estimated, age: ageInDays(updated), tasks, warnings,
+  return { status, next: get('next'), summary, updated, estimated, age: ageInDays(updated), tasks, warnings,
     readable: recognized, preview: text.slice(0, 2400) };
 }
 
@@ -356,5 +326,5 @@ export function updateRecord(original: Buffer, changes: { next?: unknown; summar
 }
 
 export function template(name: string) {
-  return `# ${name}\n\nstatus: 进行中\nnext:\nupdated: ${today()}\n\n## 交接摘要\n\n## 待办\n\n## 进行中\n\n## 已完成\n\n## 工作留痕\n`;
+  return `# ${name}\n\nstatus: 进行中\nnext:\nupdated: ${today()}\n\n## 交接摘要\n\n## 待办\n\n## 进行中\n\n## 已完成\n`;
 }
